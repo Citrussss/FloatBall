@@ -9,19 +9,12 @@ import android.os.IBinder
 import android.provider.Settings
 import android.view.Gravity
 import android.view.WindowManager
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.IntSize
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ServiceLifecycleDispatcher
@@ -44,10 +37,14 @@ class FloatBallOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwn
     private val serviceViewModelStore = ViewModelStore()
 
     private lateinit var windowManager: WindowManager
-    private lateinit var overlayView: ComposeView
-    private lateinit var layoutParams: WindowManager.LayoutParams
+    private lateinit var ballView: ComposeView
+    private lateinit var ballLayoutParams: WindowManager.LayoutParams
+    private var panelView: ComposeView? = null
+    private var panelLayoutParams: WindowManager.LayoutParams? = null
 
     private var expanded by mutableStateOf(false)
+    private var ballSize = IntSize.Zero
+    private var panelSize = IntSize.Zero
 
     override val lifecycle: Lifecycle
         get() = lifecycleDispatcher.lifecycle
@@ -66,12 +63,12 @@ class FloatBallOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwn
         savedStateRegistryController.performRestore(null)
 
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
-        layoutParams = createLayoutParams()
-        overlayView = createOverlayView()
+        ballLayoutParams = createBallLayoutParams()
+        ballView = createBallView()
 
-        windowManager.addView(overlayView, layoutParams)
-        overlayView.post {
-            applyConstrainedPosition(layoutParams.x, layoutParams.y)
+        windowManager.addView(ballView, ballLayoutParams)
+        ballView.post {
+            updateBallPosition(ballLayoutParams.x, ballLayoutParams.y)
         }
     }
 
@@ -84,8 +81,9 @@ class FloatBallOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwn
         lifecycleDispatcher.onServicePreSuperOnDestroy()
         isRunning = false
 
-        if (::overlayView.isInitialized && overlayView.isAttachedToWindow) {
-            windowManager.removeView(overlayView)
+        removePanelView()
+        if (::ballView.isInitialized && ballView.isAttachedToWindow) {
+            windowManager.removeView(ballView)
         }
         serviceViewModelStore.clear()
         super.onDestroy()
@@ -93,7 +91,7 @@ class FloatBallOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwn
 
     override fun onBind(intent: Intent?): IBinder? = null
 
-    private fun createOverlayView(): ComposeView {
+    private fun createBallView(): ComposeView {
         return ComposeView(this).apply {
             setViewTreeLifecycleOwner(this@FloatBallOverlayService)
             setViewTreeViewModelStoreOwner(this@FloatBallOverlayService)
@@ -101,73 +99,127 @@ class FloatBallOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwn
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
 
             setContent {
-                val outPadding by animateDpAsState(
-                    targetValue = if (expanded) 150.dp else 0.dp,
-                    label = "float_ball_outer_padding"
-                )
                 FloatBallTheme {
-                    Box(
-                        modifier = Modifier
-                            .background(Color.Red)
-                            .defaultMinSize(200.dp, 200.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.Center)
-                                .background(Color.Blue)
-                                .defaultMinSize(outPadding, outPadding)
-                        ) {
-
+                    FloatingBall(
+                        expanded = expanded,
+                        onClick = { toggleExpanded() },
+                        onDrag = { deltaX, deltaY -> moveBallBy(deltaX, deltaY) },
+                        onSizeChanged = { size ->
+                            ballSize = size
+                            if (expanded) {
+                                updatePanelPosition()
+                            }
                         }
-
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.Center)
-                        ) {
-                            FloatBallOverlay(
-                                expanded = false,//不要修改expanded
-                                onBallClick = { toggleExpanded() },
-                                onBallDrag = { deltaX, deltaY ->
-                                    updateOverlayPosition(
-                                        deltaX,
-                                        deltaY
-                                    )
-                                },
-                                onClose = { stopSelf() }
-                            )
-                        }
-                    }
+                    )
                 }
             }
         }
     }
 
-    private fun updateOverlayPosition(deltaX: Float, deltaY: Float) {
-        applyConstrainedPosition(
-            targetX = layoutParams.x + deltaX.roundToInt(),
-            targetY = layoutParams.y + deltaY.roundToInt()
+    private fun createPanelView(): ComposeView {
+        return ComposeView(this).apply {
+            setViewTreeLifecycleOwner(this@FloatBallOverlayService)
+            setViewTreeViewModelStoreOwner(this@FloatBallOverlayService)
+            setViewTreeSavedStateRegistryOwner(this@FloatBallOverlayService)
+            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
+
+            setContent {
+                FloatBallTheme {
+                    FloatingPanel(
+                        onClose = { stopSelf() },
+                        onSizeChanged = { size ->
+                            panelSize = size
+                            updatePanelPosition()
+                        }
+                    )
+                }
+            }
+        }
+    }
+
+    private fun moveBallBy(deltaX: Float, deltaY: Float) {
+        updateBallPosition(
+            targetX = ballLayoutParams.x + deltaX.roundToInt(),
+            targetY = ballLayoutParams.y + deltaY.roundToInt()
         )
     }
 
     private fun toggleExpanded() {
         expanded = !expanded
-        overlayView.post {
-            applyConstrainedPosition(layoutParams.x, layoutParams.y)
+        if (expanded) {
+            showPanelView()
+        } else {
+            removePanelView()
         }
     }
 
-    private fun applyConstrainedPosition(targetX: Int, targetY: Int) {
+    private fun showPanelView() {
+        if (panelView?.isAttachedToWindow == true) {
+            updatePanelPosition()
+            return
+        }
+        val params = createPanelLayoutParams()
+        val view = createPanelView()
+        panelLayoutParams = params
+        panelView = view
+        windowManager.addView(view, params)
+        view.post {
+            updatePanelPosition()
+        }
+    }
+
+    private fun removePanelView() {
+        val view = panelView
+        if (view != null && view.isAttachedToWindow) {
+            windowManager.removeView(view)
+        }
+        panelView = null
+        panelLayoutParams = null
+        panelSize = IntSize.Zero
+    }
+
+    private fun updateBallPosition(targetX: Int, targetY: Int) {
         val screenWidth = getScreenWidth()
         val screenHeight = getScreenHeight()
-        val overlayWidth = overlayView.width.takeIf { it > 0 } ?: overlayView.measuredWidth
-        val overlayHeight = overlayView.height.takeIf { it > 0 } ?: overlayView.measuredHeight
+        val ballWidth = ballView.width.takeIf { it > 0 } ?: ballView.measuredWidth
+        val ballHeight = ballView.height.takeIf { it > 0 } ?: ballView.measuredHeight
 
-        val maxX = (screenWidth - overlayWidth).coerceAtLeast(0)
-        val maxY = (screenHeight - overlayHeight).coerceAtLeast(0)
+        val maxX = (screenWidth - ballWidth).coerceAtLeast(0)
+        val maxY = (screenHeight - ballHeight).coerceAtLeast(0)
 
-        layoutParams.x = targetX.coerceIn(0, maxX)
-        layoutParams.y = targetY.coerceIn(0, maxY)
-        windowManager.updateViewLayout(overlayView, layoutParams)
+        ballLayoutParams.x = targetX.coerceIn(0, maxX)
+        ballLayoutParams.y = targetY.coerceIn(0, maxY)
+        windowManager.updateViewLayout(ballView, ballLayoutParams)
+
+        if (expanded) {
+            updatePanelPosition()
+        }
+    }
+
+    private fun updatePanelPosition() {
+        val view = panelView ?: return
+        val params = panelLayoutParams ?: return
+
+        val screenWidth = getScreenWidth()
+        val screenHeight = getScreenHeight()
+        val ballWidth = ballSize.width.takeIf { it > 0 } ?: ballView.width
+        val ballHeight = ballSize.height.takeIf { it > 0 } ?: ballView.height
+        val panelWidth = panelSize.width.takeIf { it > 0 } ?: view.width
+        val panelHeight = panelSize.height.takeIf { it > 0 } ?: view.height
+        val gap = 12.dpPx()
+
+        val preferredX = ballLayoutParams.x + (ballWidth - panelWidth) / 2
+        val belowY = ballLayoutParams.y + ballHeight + gap
+        val aboveY = ballLayoutParams.y - panelHeight - gap
+        val targetY = if (belowY + panelHeight <= screenHeight || aboveY < 0) {
+            belowY
+        } else {
+            aboveY
+        }
+
+        params.x = preferredX.coerceIn(0, (screenWidth - panelWidth).coerceAtLeast(0))
+        params.y = targetY.coerceIn(0, (screenHeight - panelHeight).coerceAtLeast(0))
+        windowManager.updateViewLayout(view, params)
     }
 
     private fun getScreenWidth(): Int {
@@ -188,7 +240,7 @@ class FloatBallOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwn
         }
     }
 
-    private fun createLayoutParams(): WindowManager.LayoutParams {
+    private fun createBallLayoutParams(): WindowManager.LayoutParams {
         val overlayType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
         } else {
@@ -200,13 +252,40 @@ class FloatBallOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwn
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
             overlayType,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
             x = 80
             y = 260
         }
+    }
+
+    private fun createPanelLayoutParams(): WindowManager.LayoutParams {
+        val overlayType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        } else {
+            @Suppress("DEPRECATION")
+            WindowManager.LayoutParams.TYPE_PHONE
+        }
+
+        return WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            overlayType,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = ballLayoutParams.x
+            y = ballLayoutParams.y
+        }
+    }
+
+    private fun Int.dpPx(): Int {
+        return (this * resources.displayMetrics.density).roundToInt()
     }
 
     companion object {
