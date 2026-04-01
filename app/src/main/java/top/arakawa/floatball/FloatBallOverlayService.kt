@@ -126,7 +126,9 @@ class FloatBallOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwn
             setContent {
                 FloatBallTheme {
                     FloatingPanel(
-                        onClose = { stopSelf() },
+                        onClose = {
+                            toggleExpanded()
+                        },
                         onSizeChanged = { size ->
                             panelSize = size
                             updatePanelPosition()
@@ -209,16 +211,18 @@ class FloatBallOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwn
         val gap = 12.dpPx()
 
         val preferredX = ballLayoutParams.x + (ballWidth - panelWidth) / 2
-        val belowY = ballLayoutParams.y + ballHeight + gap
-        val aboveY = ballLayoutParams.y - panelHeight - gap
-        val targetY = if (belowY + panelHeight <= screenHeight || aboveY < 0) {
-            belowY
-        } else {
-            aboveY
-        }
+        val preferredY = ballLayoutParams.y + (ballHeight - panelHeight) / 2
+
+//        val belowY = ballLayoutParams.y + ballHeight + gap
+//        val aboveY = ballLayoutParams.y - panelHeight - gap
+//        val targetY = if (belowY + panelHeight <= screenHeight || aboveY < 0) {
+//            belowY
+//        } else {
+//            aboveY
+//        }
 
         params.x = preferredX.coerceIn(0, (screenWidth - panelWidth).coerceAtLeast(0))
-        params.y = targetY.coerceIn(0, (screenHeight - panelHeight).coerceAtLeast(0))
+        params.y = preferredY.coerceIn(0, (screenHeight - panelHeight).coerceAtLeast(0))
         windowManager.updateViewLayout(view, params)
     }
 
@@ -253,7 +257,7 @@ class FloatBallOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwn
             WindowManager.LayoutParams.WRAP_CONTENT,
             overlayType,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
@@ -275,7 +279,7 @@ class FloatBallOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwn
             WindowManager.LayoutParams.WRAP_CONTENT,
             overlayType,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START

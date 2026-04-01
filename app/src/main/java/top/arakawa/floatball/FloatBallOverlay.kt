@@ -3,10 +3,11 @@ package top.arakawa.floatball
 import android.view.MotionEvent
 import android.view.ViewConfiguration
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -30,7 +31,11 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.times
 
+/**
+ * 悬浮球
+ */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun FloatingBall(
@@ -52,6 +57,7 @@ fun FloatingBall(
     Card(
         shape = CircleShape,
         modifier = Modifier
+            .size(Constant.ballSize)
             .onSizeChanged(onSizeChanged)
             .pointerInteropFilter { event ->
                 when (event.actionMasked) {
@@ -102,48 +108,43 @@ fun FloatingBall(
             containerColor = MaterialTheme.colorScheme.primary
         )
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
+        Box(modifier = Modifier.fillMaxSize()) {
             Box(
                 modifier = Modifier
-                    .size(14.dp)
+                    .align(Alignment.Center)
+                    .size((if (expanded) 0.7 else 0.3) * Constant.ballSize)
                     .clip(CircleShape)
                     .background(Color.White.copy(alpha = 0.92f))
-            )
-            Text(
-                text = if (expanded) "收起" else "悬浮球",
-                color = MaterialTheme.colorScheme.onPrimary
             )
         }
     }
 }
 
+/**
+ * 展开后的视图
+ */
 @Composable
 fun FloatingPanel(
     onClose: () -> Unit,
     onSizeChanged: (IntSize) -> Unit
 ) {
-    Card(
-        modifier = Modifier.onSizeChanged(onSizeChanged),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surface
-        ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 8.dp)
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Text(
-                text = "这是运行在 Service 里的 Compose 悬浮层。",
-                style = MaterialTheme.typography.bodyMedium
-            )
-            Button(onClick = onClose) {
-                Text("关闭悬浮球")
-            }
+    Box(modifier = Modifier
+        .onSizeChanged(onSizeChanged)
+        .size(Constant.ballSize * 3)
+        .background(Color.Red)
+        .clickable{
+            onClose.invoke()
         }
+    ) {
+
     }
+//    Card(
+//        modifier = Modifier.onSizeChanged(onSizeChanged),
+//        colors = CardDefaults.cardColors(
+//            containerColor = MaterialTheme.colorScheme.surface
+//        ),
+//        elevation = CardDefaults.cardElevation(defaultElevation = 8.dp)
+//    ) {
+//
+//    }
 }
